@@ -1,0 +1,200 @@
+name: hinge-agent
+
+services:
+  # ==================== 基础设施 ====================
+
+  hinge-agent-redis:
+    image: redis:7-alpine
+    container_name: hinge-agent-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    networks:
+      - hinge-agent-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hinge-agent-postgres:
+    image: postgres:16-alpine
+    container_name: hinge-agent-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-hinge-agent}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - hinge-agent-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-hinge-agent}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  hinge-agent-milvus-etcd:
+    image: quay.io/coreos/etcd:v3.5.18
+    container_name: hinge-agent-milvus-etcd
+    restart: unless-stopped
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    command: >
+      etcd
+      --advertise-client-urls=http://127.0.0.1:2379
+      --listen-client-urls=http://0.0.0.0:2379
+      --data-dir=/etcd
+    volumes:
+      - milvus_etcd_data:/etcd
+    networks:
+      - hinge-agent-network
+
+  hinge-agent-milvus-minio:
+    image: minio/minio:latest
+    container_name: hinge-agent-milvus-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ACCESS_KEY: ${MILVUS_MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MILVUS_MINIO_SECRET_KEY:-minioadmin}
+    command: minio server /minio_data
+    volumes:
+      - milvus_minio_data:/minio_data
+    networks:
+      - hinge-agent-network
+
+  hinge-agent-milvus:
+    image: milvusdb/milvus:v2.5.4
+    container_name: hinge-agent-milvus
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_ENDPOINTS: hinge-agent-milvus-etcd:2379
+      MINIO_ADDRESS: hinge-agent-milvus-minio:9000
+      MINIO_ACCESS_KEY: ${MILVUS_MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MILVUS_MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - milvus_data:/var/lib/milvus
+    depends_on:
+      - hinge-agent-milvus-etcd
+      - hinge-agent-milvus-minio
+    ports:
+      - "${MILVUS_PORT:-19530}:19530"
+    networks:
+      - hinge-agent-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9091/healthz"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # ==================== 沙箱服务 ====================
+
+  hinge-agent-sandbox:
+    build:
+      context: ./sandbox
+      dockerfile: Dockerfile
+    image: hinge-agent-sandbox
+    container_name: hinge-agent-sandbox
+    restart: "no"
+    networks:
+      - hinge-agent-network
+
+  # ==================== 后端 API ====================
+
+  hinge-agent-api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: hinge-agent-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    # 如需动态创建沙箱容器，取消以下注释以挂载 Docker Socket
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      hinge-agent-redis:
+        condition: service_healthy
+      hinge-agent-postgres:
+        condition: service_healthy
+    networks:
+      - hinge-agent-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/api/status"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  # ==================== 前端 UI ====================
+
+  hinge-agent-ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: /api
+    container_name: hinge-agent-ui
+    restart: unless-stopped
+    depends_on:
+      hinge-agent-api:
+        condition: service_healthy
+    networks:
+      - hinge-agent-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ==================== Nginx 网关 ====================
+
+  hinge-agent-nginx:
+    image: nginx:alpine
+    container_name: hinge-agent-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_PORT:-8088}:80"
+      # 如需启用 HTTPS，取消以下注释
+      # - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      # SSL 证书挂载（如需启用 HTTPS，取消以下注释）
+      # - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      hinge-agent-ui:
+        condition: service_healthy
+      hinge-agent-api:
+        condition: service_healthy
+    networks:
+      - hinge-agent-network
+
+# ==================== 数据卷 ====================
+volumes:
+  redis_data:
+    driver: local
+  postgres_data:
+    driver: local
+  milvus_etcd_data:
+    driver: local
+  milvus_minio_data:
+    driver: local
+  milvus_data:
+    driver: local
+
+# ==================== 网络 ====================
+networks:
+  hinge-agent-network:
+    name: hinge-agent-network
+    driver: bridge

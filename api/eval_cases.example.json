@@ -1,0 +1,16 @@
+[
+  {
+    "id": "basic_message_001",
+    "input": "请用一句话介绍 Hinge-Agent 项目的核心能力。",
+    "expected_keywords": ["Agent"],
+    "required_tools": [],
+    "timeout_seconds": 180
+  },
+  {
+    "id": "browser_view_001",
+    "input": "打开 https://example.com 并总结页面标题和主要内容。",
+    "expected_keywords": ["Example Domain"],
+    "required_tools": ["browser"],
+    "timeout_seconds": 300
+  }
+]

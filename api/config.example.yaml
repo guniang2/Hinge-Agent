@@ -1,0 +1,49 @@
+config_version: 2
+prompt_version: default-v1
+llm_config:
+  base_url: https://api.deepseek.com/
+  api_key: your_api_key_here
+  model_name: deepseek-v4-flash
+  temperature: 0.7
+  max_tokens: 8192
+agent_config:
+  max_iterations: 100
+  max_retries: 3
+  max_search_results: 10
+  max_context_tokens: 64000
+  compact_trigger_tokens: 48000
+  compact_recent_messages: 12
+  max_step_tool_calls: 30
+  repeated_tool_call_threshold: 3
+  max_task_llm_tokens: 0
+mcp_config:
+  mcpServers:
+    amap-maps-streamableHTTP:
+      transport: streamable_http
+      enabled: true
+      description: null
+      env: null
+      command: null
+      args: null
+      url: https://mcp.amap.com/mcp?key=your_amap_key_here
+      headers: null
+      timeout_seconds: 30.0
+      max_retries: 2
+      circuit_breaker_failures: 3
+      circuit_breaker_reset_seconds: 60
+    jina-mcp-server:
+      transport: streamable_http
+      enabled: true
+      description: null
+      env: null
+      command: null
+      args: null
+      url: https://mcp.jina.ai/v1
+      headers:
+        Authorization: Bearer your_jina_api_key_here
+      timeout_seconds: 30.0
+      max_retries: 2
+      circuit_breaker_failures: 3
+      circuit_breaker_reset_seconds: 60
+a2a_config:
+  a2a_servers: []

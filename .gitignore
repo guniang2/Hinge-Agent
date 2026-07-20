@@ -1,0 +1,30 @@
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+!.env.*.example
+api/config.yaml
+
+# Local assistant settings
+.claude/
+**/.cursor/
+
+# Dependencies and generated output
+**/.venv/
+**/node_modules/
+**/.next/
+**/__pycache__/
+**/.pytest_cache/
+**/*.py[cod]
+**/*.egg-info/
+**/*.tsbuildinfo
+
+# Runtime data and logs
+api/tmp/
+*.log
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
