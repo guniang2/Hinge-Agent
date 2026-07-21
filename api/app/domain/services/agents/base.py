@@ -15,7 +15,13 @@ from app.domain.models.memory import Memory
 from app.domain.models.message import Message
 from app.domain.models.tool_result import ToolResult
 from app.domain.repositories.uow import IUnitOfWork
-from app.domain.services.harness import AgentHarness, HarnessViolation, ToolCallHarnessState
+from app.domain.services.harness import (
+    AgentHarness,
+    HarnessViolation,
+    StructuredOutputHarnessState,
+    TaskHarnessState,
+    ToolCallHarnessState,
+)
 from app.domain.services.tools.base import BaseTool
 
 logger = logging.getLogger(__name__)
@@ -52,6 +58,7 @@ class BaseAgent(ABC):
             llm: LLM,  # 语言模型协议
             json_parser: JSONParser,  # JSON输出解析器
             tools: List[BaseTool],  # 工具列表
+            task_harness_state: Optional[TaskHarnessState] = None,
     ) -> None:
         """构造函数，完成Agent的初始化"""
         self._uow_factory = uow_factory
@@ -63,7 +70,11 @@ class BaseAgent(ABC):
         self._json_parser = json_parser
         self._tools = tools
         self._llm_token_usage: int = 0
-        self._harness = AgentHarness(agent_name=self.name, agent_config=agent_config)
+        self._harness = AgentHarness(
+            agent_name=self.name,
+            agent_config=agent_config,
+            task_state=task_harness_state,
+        )
 
     async def _ensure_memory(self) -> None:
         """确保智能体记忆是存在的"""
@@ -98,6 +109,7 @@ class BaseAgent(ABC):
         # 1.将消息添加到记忆中
         await self._add_to_memory(messages)
         await self._ensure_context_budget()
+        self._harness.ensure_task_active()
 
         # 2.组装语言模型的响应格式
         response_format = {"type": format} if format else None
@@ -117,18 +129,12 @@ class BaseAgent(ABC):
                 total_tokens = int(usage.get("total_tokens") or 0)
                 if total_tokens > 0:
                     self._llm_token_usage += total_tokens
+                    task_token_usage = self._harness.record_llm_tokens(total_tokens)
                     logger.info(
                         f"{self.name} Agent本次LLM调用token={total_tokens}, "
-                        f"累计token={self._llm_token_usage}"
+                        f"Agent累计token={self._llm_token_usage}, "
+                        f"任务累计token={task_token_usage}"
                     )
-                    if (
-                            self._agent_config.max_task_llm_tokens > 0 and
-                            self._llm_token_usage > self._agent_config.max_task_llm_tokens
-                    ):
-                        raise RuntimeError(
-                            f"{self.name} Agent超过单任务LLM token预算: "
-                            f"{self._llm_token_usage}/{self._agent_config.max_task_llm_tokens}"
-                        )
 
                 # 5.处理AI响应内容避免空回复
                 if message.get("role") == "assistant":
@@ -156,6 +162,8 @@ class BaseAgent(ABC):
                 # 9.将消息添加到记忆中
                 await self._add_to_memory([filtered_message])
                 return filtered_message
+            except HarnessViolation:
+                raise
             except Exception as e:
                 # 10.记录日志并睡眠指定的时间
                 logger.error(f"调用语言模型发生错误: {str(e)}")
@@ -191,6 +199,7 @@ class BaseAgent(ABC):
         """Parse and validate structured LLM output, retrying with correction prompts."""
         current_content = content
         last_error = "结构化输出为空"
+        harness_state = StructuredOutputHarnessState()
         for attempt in range(1, self._agent_config.max_retries + 1):
             try:
                 parsed_obj = await self._json_parser.invoke(current_content)
@@ -205,6 +214,10 @@ class BaseAgent(ABC):
                     f"({attempt}/{self._agent_config.max_retries}): {last_error}"
                 )
                 await self._drop_invalid_assistant_message(current_content)
+                self._harness.check_structured_output_retry(
+                    state=harness_state,
+                    invalid_output=current_content,
+                )
                 if attempt >= self._agent_config.max_retries:
                     break
 
@@ -230,8 +243,11 @@ class BaseAgent(ABC):
         # 1.执行循环调用工具获取结果
         err = ""
         for _ in range(self._agent_config.max_retries):
+            self._harness.ensure_task_active()
             try:
                 return await tool.invoke(tool_name, **arguments)
+            except HarnessViolation:
+                raise
             except Exception as e:
                 err = str(e)
                 logger.exception(f"调用工具[{tool_name}]出错, 错误: {str(e)}")
@@ -292,6 +308,7 @@ class BaseAgent(ABC):
         last_error = "摘要模型未返回有效内容"
         for attempt in range(1, self._agent_config.max_retries + 1):
             try:
+                self._harness.ensure_task_active()
                 response = await self._llm.invoke(
                     messages=[
                         {"role": "system", "content": COMPACT_MEMORY_PROMPT},
@@ -301,6 +318,15 @@ class BaseAgent(ABC):
                     response_format=None,
                     tool_choice=None,
                 )
+                usage = response.get("_usage") or {}
+                total_tokens = int(usage.get("total_tokens") or 0)
+                if total_tokens > 0:
+                    self._llm_token_usage += total_tokens
+                    task_token_usage = self._harness.record_llm_tokens(total_tokens)
+                    logger.info(
+                        f"{self.name} Agent记忆摘要LLM调用token={total_tokens}, "
+                        f"任务累计token={task_token_usage}"
+                    )
                 summary = response.get("content", "")
                 if summary:
                     max_summary_chars = max(4000, self._agent_config.max_context_tokens * 2)
@@ -310,6 +336,8 @@ class BaseAgent(ABC):
                 logger.warning(
                     f"{self.name} Agent摘要式压缩第{attempt}/{self._agent_config.max_retries}次返回空内容"
                 )
+            except HarnessViolation:
+                raise
             except Exception as e:
                 last_error = str(e)
                 logger.warning(
@@ -419,11 +447,8 @@ class BaseAgent(ABC):
                         function_name=function_name,
                         function_args=function_args,
                     )
-                except HarnessViolation as e:
-                    yield ErrorEvent(
-                        error=str(e)
-                    )
-                    return
+                except HarnessViolation:
+                    raise
 
                 # 7.取出Agent中对应的工具
                 tool = self._get_tool(function_name)
@@ -439,6 +464,11 @@ class BaseAgent(ABC):
 
                 # 9.调用工具并获取结果
                 result = await self._invoke_tool(tool, function_name, function_args)
+                result_violation = None
+                try:
+                    self._harness.record_tool_result(function_name, result)
+                except HarnessViolation as e:
+                    result_violation = e
 
                 # 10.返回工具调用结果，其中tool_content比较特殊，需要在业务中进行实现
                 yield ToolEvent(
@@ -450,12 +480,15 @@ class BaseAgent(ABC):
                     status=ToolEventStatus.CALLED,
                 )
 
+                if result_violation:
+                    raise result_violation
+
                 # 11.组装工具响应
                 tool_messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call_id,
                     "function_name": function_name,
-                    "content": result.model_dump_json(),
+                    "content": self._harness.serialize_tool_result(result),
                 })
 
             # 12.所有工具都执行完成后，调用LLM获取汇总消息二次提供

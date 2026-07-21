@@ -19,6 +19,7 @@ from app.domain.models.plan import Plan, ExecutionStatus
 from app.domain.models.session import SessionStatus
 from app.domain.services.agents.planner import PlannerAgent
 from app.domain.services.agents.react import ReActAgent
+from app.domain.services.harness import TaskHarnessState
 from app.domain.services.tools.a2a import A2ATool
 from app.domain.services.tools.browser import BrowserTool
 from app.domain.services.tools.file import FileTool
@@ -61,6 +62,7 @@ class PlannerReActFlow(BaseFlow):
         self._session_id = session_id
         self.status = FlowStatus.IDLE
         self.plan: Optional[Plan] = None
+        self._harness_state = TaskHarnessState()
 
         # 2.初始化Agent预设工具列表
         tools = [
@@ -91,6 +93,7 @@ class PlannerReActFlow(BaseFlow):
             llm=llm,
             json_parser=json_parser,
             tools=tools,
+            task_harness_state=self._harness_state,
         )
         logger.debug(f"创建规划Agent成功, 会话id: {self._session_id}")
 
@@ -102,8 +105,15 @@ class PlannerReActFlow(BaseFlow):
             llm=llm,
             json_parser=json_parser,
             tools=tools,
+            task_harness_state=self._harness_state,
         )
         logger.debug(f"创建执行Agent成功, 会话id: {self._session_id}")
+
+    def resume_harness(self) -> None:
+        self._harness_state.resume()
+
+    def pause_harness(self) -> None:
+        self._harness_state.pause()
 
     def _debug_snapshot(self, label: str, step=None) -> None:
         """Log a compact state snapshot for tracing Planner/ReAct flow transitions."""

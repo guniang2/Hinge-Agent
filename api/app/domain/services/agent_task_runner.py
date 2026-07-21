@@ -34,6 +34,7 @@ from app.domain.models.task_run import TaskRunStatus
 from app.domain.models.tool_result import ToolResult
 from app.domain.repositories.uow import IUnitOfWork
 from app.domain.services.flows.planner_react import PlannerReActFlow
+from app.domain.services.harness import HarnessViolation
 from app.domain.services.tools.a2a import A2ATool
 from app.domain.services.tools.mcp import MCPTool
 from core.config import get_settings
@@ -492,6 +493,7 @@ class AgentTaskRunner(TaskRunner):
         heartbeat_task = None
         try:
             # 1.确保沙箱、mcp、a2a均初始化完成
+            self._flow.resume_harness()
             logger.info(f"AgentTaskRunner任务处理开始")
             await self._mark_task_status(task, TaskRunStatus.RUNNING)
             heartbeat_task = asyncio.create_task(self._heartbeat_loop(task))
@@ -563,6 +565,22 @@ class AgentTaskRunner(TaskRunner):
                 await self._uow.session.update_status(self._session_id, SessionStatus.COMPLETED)
             await self._mark_task_status(task, TaskRunStatus.CANCELLED)
             raise
+        except HarnessViolation as e:
+            logger.warning(f"Harness策略[{e.policy}]终止任务: {str(e)}")
+            try:
+                await self._put_and_add_event(
+                    task,
+                    ErrorEvent(
+                        error=str(e),
+                        code=e.policy,
+                        details=e.details,
+                    ),
+                )
+            except Exception as event_error:
+                logger.warning(f"写入Harness错误事件失败: {str(event_error)}")
+            async with self._uow:
+                await self._uow.session.update_status(self._session_id, SessionStatus.COMPLETED)
+            await self._mark_task_status(task, TaskRunStatus.FAILED, error=str(e))
         except Exception as e:
             # 14.记录日志并往任务队列/消息队列中写入异常事件并更新会话状态
             logger.exception(f"AgentTaskRunner运行出错: {str(e)}")
@@ -574,6 +592,7 @@ class AgentTaskRunner(TaskRunner):
                 await self._uow.session.update_status(self._session_id, SessionStatus.COMPLETED)
             await self._mark_task_status(task, TaskRunStatus.FAILED, error=str(e))
         finally:
+            self._flow.pause_harness()
             if heartbeat_task:
                 heartbeat_task.cancel()
                 with suppress(asyncio.CancelledError):

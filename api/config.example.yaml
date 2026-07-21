@@ -14,7 +14,16 @@ agent_config:
   compact_trigger_tokens: 48000
   compact_recent_messages: 12
   max_step_tool_calls: 30
+  max_task_tool_calls: 100
   repeated_tool_call_threshold: 3
+  tool_history_window: 24
+  max_tool_cycle_length: 4
+  tool_cycle_repeat_threshold: 2
+  repeated_tool_result_threshold: 3
+  max_consecutive_tool_failures: 3
+  max_tool_result_chars: 100000
+  structured_output_repeat_threshold: 2
+  max_task_seconds: 1800
   max_task_llm_tokens: 0
 mcp_config:
   mcpServers:

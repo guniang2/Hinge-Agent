@@ -50,7 +50,14 @@ export type TimelineItem =
   | { kind: "assistant"; id: string; data: ChatMessage }
   | { kind: "tool"; id: string; data: ToolEvent; timeLabel?: string }
   | { kind: "step"; id: string; data: StepEvent; tools: ToolEvent[] }
-  | { kind: "error"; id: string; error: string; timestamp?: number };
+  | {
+      kind: "error";
+      id: string;
+      error: string;
+      timestamp?: number;
+      code?: string;
+      details?: Record<string, unknown>;
+    };
 
 /** 附件展示用（文件名、类型、大小等） */
 export type AttachmentFile = {
@@ -293,13 +300,22 @@ export function eventsToTimeline(events: SSEEventData[]): TimelineItem[] {
       }
       case "error": {
         // 处理错误事件
-        const errorData = ev.data as { error?: string; created_at?: number; event_id?: string; [key: string]: unknown };
+        const errorData = ev.data as {
+          error?: string;
+          code?: string;
+          details?: Record<string, unknown>;
+          created_at?: number;
+          event_id?: string;
+          [key: string]: unknown;
+        };
         if (errorData.error) {
           list.push({
             kind: "error",
             id: stableId("error", errorIndex++, String(list.length)),
             error: errorData.error,
             timestamp: errorData.created_at,
+            code: errorData.code,
+            details: errorData.details,
           });
         }
         break;

@@ -3,9 +3,12 @@ from typing import Any
 import pytest
 
 from app.domain.models.app_config import AgentConfig
+from app.domain.models.event import ToolEvent
 from app.domain.models.memory import Memory
 from app.domain.models.plan import Plan
 from app.domain.services.agents.base import BaseAgent
+from app.domain.services.harness import HarnessBudgetExceeded, HarnessViolation
+from app.domain.services.tools.message import MessageTool
 from app.infrastructure.external.json_parser.repair_json_parser import RepairJSONParser
 
 
@@ -55,11 +58,11 @@ class DummyAgent(BaseAgent):
     _system_prompt = "system"
 
 
-def make_agent(llm: DummyLLM) -> DummyAgent:
+def make_agent(llm: DummyLLM, agent_config: AgentConfig | None = None) -> DummyAgent:
     agent = DummyAgent(
         uow_factory=DummyUOW,
         session_id="session-1",
-        agent_config=AgentConfig(max_retries=3),
+        agent_config=agent_config or AgentConfig(max_retries=3),
         llm=llm,
         json_parser=RepairJSONParser(),
         tools=[],
@@ -160,3 +163,96 @@ async def test_structured_output_raises_after_retry_exhausted() -> None:
         )
 
     assert llm.calls == 2
+
+
+@pytest.mark.anyio
+async def test_llm_token_budget_violation_is_not_retried() -> None:
+    llm = DummyLLM([
+        {
+            "role": "assistant",
+            "content": "over budget",
+            "_usage": {"total_tokens": 101},
+        },
+        {"role": "assistant", "content": "must not be called"},
+    ])
+    agent = make_agent(
+        llm,
+        AgentConfig(max_retries=3, max_task_llm_tokens=100),
+    )
+
+    with pytest.raises(HarnessBudgetExceeded):
+        await agent._invoke_llm([{"role": "user", "content": "run"}])
+
+    assert llm.calls == 1
+
+
+@pytest.mark.anyio
+async def test_memory_summary_token_budget_violation_is_not_retried() -> None:
+    llm = DummyLLM([
+        {
+            "role": "assistant",
+            "content": "summary over budget",
+            "_usage": {"total_tokens": 101},
+        },
+        {"role": "assistant", "content": "must not be called"},
+    ])
+    agent = make_agent(
+        llm,
+        AgentConfig(max_retries=3, max_task_llm_tokens=100),
+    )
+
+    with pytest.raises(HarnessBudgetExceeded):
+        await agent._build_memory_summary()
+
+    assert llm.calls == 1
+
+
+@pytest.mark.anyio
+async def test_repeated_invalid_structured_output_is_removed_before_hard_stop() -> None:
+    invalid_content = '{"title":"still invalid"}'
+    llm = DummyLLM([
+        {"role": "assistant", "content": invalid_content},
+    ])
+    agent = make_agent(
+        llm,
+        AgentConfig(max_retries=3, structured_output_repeat_threshold=2),
+    )
+
+    with pytest.raises(HarnessViolation, match="相同的无效结构化输出"):
+        await agent._parse_structured_output(
+            content=invalid_content,
+            model_type=Plan,
+            output_name="创建计划",
+            validate=validate_plan,
+        )
+
+    assert agent._memory.get_last_message().get("content") != invalid_content
+
+
+@pytest.mark.anyio
+async def test_tool_budget_violation_hard_stops_agent_invoke() -> None:
+    tool_call = {
+        "id": "call-1",
+        "type": "function",
+        "function": {
+            "name": "message_notify_user",
+            "arguments": '{"text":"working"}',
+        },
+    }
+    llm = DummyLLM([
+        {"role": "assistant", "content": None, "tool_calls": [tool_call]},
+        {"role": "assistant", "content": None, "tool_calls": [tool_call]},
+    ])
+    agent = make_agent(
+        llm,
+        AgentConfig(max_retries=3, max_step_tool_calls=1),
+    )
+    agent._tools = [MessageTool()]
+    events = []
+
+    with pytest.raises(HarnessBudgetExceeded):
+        async for event in agent.invoke("run"):
+            events.append(event)
+
+    assert llm.calls == 2
+    assert len([event for event in events if isinstance(event, ToolEvent)]) == 2

@@ -52,7 +52,16 @@ export type AgentConfig = {
   compact_trigger_tokens?: number;
   compact_recent_messages?: number;
   max_step_tool_calls?: number;
+  max_task_tool_calls?: number;
   repeated_tool_call_threshold?: number;
+  tool_history_window?: number;
+  max_tool_cycle_length?: number;
+  tool_cycle_repeat_threshold?: number;
+  repeated_tool_result_threshold?: number;
+  max_consecutive_tool_failures?: number;
+  max_tool_result_chars?: number;
+  structured_output_repeat_threshold?: number;
+  max_task_seconds?: number;
   max_task_llm_tokens?: number;
   [key: string]: unknown;
 };
@@ -286,7 +295,14 @@ export type SSEEventData =
   | { type: "wait"; data: Record<string, unknown> }
   | { type: "cancelled"; data: { reason?: string; [key: string]: unknown } }
   | { type: "done"; data: Record<string, unknown> }
-  | { type: "error"; data: { error: string } };
+  | {
+      type: "error";
+      data: {
+        error: string;
+        code?: string;
+        details?: Record<string, unknown>;
+      };
+    };
 
 /**
  * SSE 事件处理器
