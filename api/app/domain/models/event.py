@@ -135,6 +135,8 @@ class ErrorEvent(BaseEvent):
     """错误事件"""
     type: Literal["error"] = "error"
     error: str = ""  # 错误信息
+    code: Optional[str] = None  # 可机器识别的错误或Harness策略代码
+    details: Dict[str, Any] = Field(default_factory=dict)  # 脱敏后的错误上下文
 
 
 class CancelledEvent(BaseEvent):

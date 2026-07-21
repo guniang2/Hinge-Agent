@@ -61,6 +61,26 @@ hinge-agent/
      model_name: deepseek-reasoner
    ```
 
+   `agent_config` 同时提供任务级 Harness 保护，可在配置文件或系统设置中调整：
+
+   ```yaml
+   agent_config:
+     max_step_tool_calls: 30
+     max_task_tool_calls: 100
+     repeated_tool_call_threshold: 3
+     tool_history_window: 24
+     max_tool_cycle_length: 4
+     tool_cycle_repeat_threshold: 2
+     repeated_tool_result_threshold: 3
+     max_consecutive_tool_failures: 3
+     max_tool_result_chars: 100000
+     structured_output_repeat_threshold: 2
+     max_task_seconds: 1800
+     max_task_llm_tokens: 0
+   ```
+
+   Harness 状态在 Planner 与 ReAct 之间共享，可阻止跨步骤工具循环、重复结果、连续失败以及超出任务时间、工具调用和 Token 预算的执行。`0` Token 预算表示不限制；等待用户输入的时间不计入任务运行时间。
+
 3. **启动所有服务**
 
    ```bash

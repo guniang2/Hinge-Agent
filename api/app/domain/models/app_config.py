@@ -23,8 +23,17 @@ class AgentConfig(BaseModel):
     compact_trigger_tokens: int = Field(default=48000, gt=2048)  # 触发摘要式压缩的上下文token估算阈值
     compact_recent_messages: int = Field(default=12, gt=0, lt=100)  # 压缩后保留的最近消息数量
     max_step_tool_calls: int = Field(default=30, gt=0, lt=500)  # 单次Agent invoke允许的最大工具调用数
+    max_task_tool_calls: int = Field(default=100, gt=0, lt=5000)  # 单个任务累计允许的最大工具调用数
     repeated_tool_call_threshold: int = Field(default=3, gt=1, lt=20)  # 同一工具+参数连续重复调用阈值
-    max_task_llm_tokens: int = Field(default=0, ge=0)  # 单个Agent实例LLM token预算，0表示不限制
+    tool_history_window: int = Field(default=24, gt=3, lt=500)  # 用于检测工具调用周期的历史窗口
+    max_tool_cycle_length: int = Field(default=4, gt=1, lt=20)  # 能识别的最大工具调用周期长度
+    tool_cycle_repeat_threshold: int = Field(default=2, gt=1, lt=10)  # 工具调用周期重复阈值
+    repeated_tool_result_threshold: int = Field(default=3, gt=1, lt=20)  # 相同工具结果连续重复阈值
+    max_consecutive_tool_failures: int = Field(default=3, gt=1, lt=20)  # 连续工具执行失败上限
+    max_tool_result_chars: int = Field(default=100000, ge=1024, le=2000000)  # 发送给LLM的工具结果字符上限
+    structured_output_repeat_threshold: int = Field(default=2, gt=1, lt=10)  # 相同无效结构化输出重试阈值
+    max_task_seconds: int = Field(default=1800, ge=0, le=86400)  # 单任务运行时间预算，0表示不限制
+    max_task_llm_tokens: int = Field(default=0, ge=0)  # 单个任务累计LLM token预算，0表示不限制
 
 
 class MCPTransport(str, Enum):

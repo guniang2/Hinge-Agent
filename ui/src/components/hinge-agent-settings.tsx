@@ -147,6 +147,21 @@ function CommonSetting({config, onChange}: CommonSettingProps) {
               </FieldDescription>
             </Field>
             <Field>
+              <FieldLabel htmlFor="max_task_tool_calls">单任务最大工具调用次数</FieldLabel>
+              <Input
+                id="max_task_tool_calls"
+                type="number"
+                placeholder="整个任务的工具调用总上限"
+                value={config.max_task_tool_calls ?? 100}
+                onChange={(e) => handleChange('max_task_tool_calls', e.target.value)}
+                min={1}
+                max={4999}
+              />
+              <FieldDescription className="text-xs">
+                跨步骤累计工具调用达到上限后立即停止，默认 100。
+              </FieldDescription>
+            </Field>
+            <Field>
               <FieldLabel htmlFor="repeated_tool_call_threshold">重复工具调用阈值</FieldLabel>
               <Input
                 id="repeated_tool_call_threshold"
@@ -162,6 +177,126 @@ function CommonSetting({config, onChange}: CommonSettingProps) {
               </FieldDescription>
             </Field>
             <Field>
+              <FieldLabel htmlFor="tool_history_window">工具调用历史窗口</FieldLabel>
+              <Input
+                id="tool_history_window"
+                type="number"
+                placeholder="用于识别周期循环的历史数量"
+                value={config.tool_history_window ?? 24}
+                onChange={(e) => handleChange('tool_history_window', e.target.value)}
+                min={4}
+                max={499}
+              />
+              <FieldDescription className="text-xs">
+                在最近调用中识别 A-B-A-B 等非连续循环，默认 24。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="max_tool_cycle_length">最大循环周期长度</FieldLabel>
+              <Input
+                id="max_tool_cycle_length"
+                type="number"
+                placeholder="检测多长的工具调用周期"
+                value={config.max_tool_cycle_length ?? 4}
+                onChange={(e) => handleChange('max_tool_cycle_length', e.target.value)}
+                min={2}
+                max={19}
+              />
+              <FieldDescription className="text-xs">
+                默认可识别最长 4 个调用组成的重复周期。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="tool_cycle_repeat_threshold">循环重复阈值</FieldLabel>
+              <Input
+                id="tool_cycle_repeat_threshold"
+                type="number"
+                placeholder="周期重复多少次后停止"
+                value={config.tool_cycle_repeat_threshold ?? 2}
+                onChange={(e) => handleChange('tool_cycle_repeat_threshold', e.target.value)}
+                min={2}
+                max={9}
+              />
+              <FieldDescription className="text-xs">
+                同一工具调用周期重复达到该次数后停止，默认 2。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="repeated_tool_result_threshold">重复工具结果阈值</FieldLabel>
+              <Input
+                id="repeated_tool_result_threshold"
+                type="number"
+                placeholder="相同工具结果的连续次数"
+                value={config.repeated_tool_result_threshold ?? 3}
+                onChange={(e) => handleChange('repeated_tool_result_threshold', e.target.value)}
+                min={2}
+                max={19}
+              />
+              <FieldDescription className="text-xs">
+                工具连续返回相同结果时判断任务停滞，默认 3。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="max_consecutive_tool_failures">连续工具失败上限</FieldLabel>
+              <Input
+                id="max_consecutive_tool_failures"
+                type="number"
+                placeholder="连续工具执行失败次数"
+                value={config.max_consecutive_tool_failures ?? 3}
+                onChange={(e) => handleChange('max_consecutive_tool_failures', e.target.value)}
+                min={2}
+                max={19}
+              />
+              <FieldDescription className="text-xs">
+                连续失败达到上限后停止，成功调用会重置计数，默认 3。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="max_tool_result_chars">工具结果字符上限</FieldLabel>
+              <Input
+                id="max_tool_result_chars"
+                type="number"
+                placeholder="发送给模型的工具结果上限"
+                value={config.max_tool_result_chars ?? 100000}
+                onChange={(e) => handleChange('max_tool_result_chars', e.target.value)}
+                min={1024}
+                max={2000000}
+              />
+              <FieldDescription className="text-xs">
+                超出部分不会继续写入模型上下文，默认 100000 字符。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="structured_output_repeat_threshold">无效结构化输出重复阈值</FieldLabel>
+              <Input
+                id="structured_output_repeat_threshold"
+                type="number"
+                placeholder="相同无效 JSON 的重复次数"
+                value={config.structured_output_repeat_threshold ?? 2}
+                onChange={(e) => handleChange('structured_output_repeat_threshold', e.target.value)}
+                min={2}
+                max={9}
+              />
+              <FieldDescription className="text-xs">
+                模型重复生成相同无效 JSON 时提前停止，默认 2。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="max_task_seconds">单任务运行时间预算（秒）</FieldLabel>
+              <Input
+                id="max_task_seconds"
+                type="number"
+                placeholder="0 表示不限制"
+                value={config.max_task_seconds ?? 1800}
+                onChange={(e) => handleChange('max_task_seconds', e.target.value)}
+                min={0}
+                max={86400}
+              />
+              <FieldDescription className="text-xs">
+                只累计实际执行时间，不计算等待用户输入的时间，默认 1800 秒。
+              </FieldDescription>
+            </Field>
+            <Field>
               <FieldLabel htmlFor="max_task_llm_tokens">单任务 LLM Token 预算</FieldLabel>
               <Input
                 id="max_task_llm_tokens"
@@ -172,7 +307,7 @@ function CommonSetting({config, onChange}: CommonSettingProps) {
                 min={0}
               />
               <FieldDescription className="text-xs">
-                单个 Agent 实例累计 LLM token 上限，0 表示不限制。
+                Planner 与 ReAct 合计的 LLM token 上限，0 表示不限制。
               </FieldDescription>
             </Field>
           </FieldGroup>
